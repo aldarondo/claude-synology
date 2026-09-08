@@ -1,0 +1,2 @@
+# Shell scripts must keep LF endings — DSM /bin/sh will not run a script with CRLF.
+*.sh text eol=lf

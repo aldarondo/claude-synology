@@ -168,6 +168,35 @@ python tests/test_ssh_integration.py
 
 Current status: **29/29 unit** · **20/20 HTTP integration** · **23/23 SSH integration**
 
+## NordVPN Watchdog (`scripts/vpn-watchdog.sh`)
+
+The NAS runs NordVPN with `redirect-gateway=yes`, so **all** outbound traffic goes through the tun device. When that tunnel dies in a way Synology's state tracker doesn't notice, everything outbound breaks at once — DNS, `ghcr.io` pulls, the cloudflared tunnel (so all CI deploys), and every MCP integration. `synovpnc get_conn` is not a reliable signal: it has reported both "connected" for a dead tunnel and "No connection!!" while a dead interface still held the default route.
+
+The watchdog runs from `/etc/crontab` every 10 minutes and escalates: healthy → reconnect on the current config → repoint at a live NordVPN server via their recommendations API → restore direct LAN internet, verify it, and email an alert.
+
+**Install / update** — syntax-checks, uploads, registers the cron entry, and reloads `crond`:
+
+```bash
+bash scripts/install-vpn-watchdog.sh
+```
+
+The cron line it writes (fields must be **real tabs** — verify with `cat -A`, expect `^I`):
+
+```
+*/10	*	*	*	*	root	/usr/local/bin/vpn-watchdog.sh
+```
+
+Reload is `/usr/syno/bin/synosystemctl restart crond` — `synoservicectl` does not exist on this DSM, and the process is `synocrond`.
+
+**Operational notes:**
+
+- Logs to `/var/log/vpn-watchdog.log`; consecutive-failure count in `/var/lib/vpn-watchdog/`.
+- Alerts by POSTing to `brian-email` on `127.0.0.1:8768` after 3 consecutive failures (~30 min), then roughly every 3 hours.
+- A **group hostname** (`us.nordvpn.com`) cannot be used — `synovpnc` resolves `remote=` to a single IP itself and rejects multi-A hostnames with `SetServerIP() failed`. Only single-A server hostnames work.
+- The server address lives in **three** places and all must change together or TLS fails on a CN mismatch: `ovpnclient.conf` `remote=`, `client_<id>` `remote <host> 1194`, and `client_<id>` `verify-x509-name CN=<host>`.
+- Plain `synovpnc reconnect` reports "done" and no-ops. Use `kill_client` + recreate `vpnc_connecting` + `connect --id=<id>`.
+- `synovpnc` is not on a non-login shell's PATH — always use `/usr/syno/bin/synovpnc`.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

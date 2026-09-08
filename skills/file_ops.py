@@ -5,6 +5,7 @@ Subcommands:
   read <path>              Print file contents
   list <path>              List directory contents
   exists <path>            Check if a file or directory exists
+  upload <local> <remote>  Upload a local file (preserves LF endings)
   delete <path>            Delete a file (requires YES confirmation)
 
 Examples:
@@ -19,7 +20,7 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from lib.ssh import get_client, run, sudo_run, sftp_read
+from lib.ssh import get_client, run, sudo_run, sftp_read, sftp_write
 
 USAGE = """\
 Usage: file_ops.py <subcommand> [args...]
@@ -28,6 +29,9 @@ Subcommands:
   read   <path>    Print file contents
   list   <path>    List directory (ls -lh)
   exists <path>    Check if file/directory exists (exit 0=yes, 1=no)
+  upload <local> <remote> [--mode 755]
+                   Upload a local file via stdin (no command-length limit,
+                   LF endings preserved)
   delete <path>    Delete a file (prompts YES; use --yes to skip)
 """
 
@@ -84,6 +88,40 @@ def main():
             else:
                 print(f"MISSING: {path}")
                 sys.exit(1)
+        finally:
+            client.close()
+
+    elif sub == "upload":
+        if len(rest) < 2:
+            print("Usage: file_ops.py upload <local-path> <remote-path> [--mode 755]")
+            sys.exit(1)
+        local_path, remote_path = rest[0], rest[1]
+
+        mode = None
+        if "--mode" in args:
+            i = args.index("--mode")
+            if i + 1 < len(args):
+                mode = args[i + 1]
+
+        if not os.path.isfile(local_path):
+            print(f"Error: local file not found: {local_path}", file=sys.stderr)
+            sys.exit(1)
+
+        # newline="" so LF endings survive verbatim — DSM's /bin/sh will not run
+        # a script that arrives with CRLF, and Python would otherwise translate.
+        with open(local_path, "r", encoding="utf-8", newline="") as fh:
+            content = fh.read()
+
+        client = get_client()
+        try:
+            # Content is piped over stdin by sftp_write, so size is not limited
+            # by the SSH command line the way a base64 one-liner would be.
+            sftp_write(client, remote_path, content)
+            if mode:
+                sudo_run(client, f"chmod {mode} {shlex.quote(remote_path)}")
+            out = sudo_run(client, f"ls -l {shlex.quote(remote_path)} 2>&1")
+            print(f"Uploaded {local_path} -> {remote_path}")
+            print(out)
         finally:
             client.close()
 

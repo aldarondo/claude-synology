@@ -19,6 +19,7 @@ Commands:
   file read <path>                  SFTP: print file contents
   file list <path>                  SFTP: list directory
   file exists <path>                SFTP: check if file/dir exists
+  file upload <local> <remote>      SFTP: upload a local file (LF preserved)
   file delete <path>                SSH: delete a file (prompts YES)
 
   packages [filter]                 List installed packages (optional name filter)
