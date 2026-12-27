@@ -61,8 +61,13 @@ STATE="/var/lib/vpn-watchdog"
 LOCK="/var/run/vpn-watchdog.lock"
 PROBE="https://api.ipify.org"
 
-LAN_GW="192.168.0.1"
 LAN_DEV="eth1"
+# Read the gateway from DSM's per-interface table, which keeps the LAN default
+# even while the tunnel owns the main one. A hardcoded gateway went stale when
+# the LAN moved from 192.168.0.0/24 to 192.168.12.0/24.
+LAN_GW=$(ip route show table "${LAN_DEV}-table" default 2>/dev/null |
+    sed -n 's/^default via \([0-9.]\{1,\}\).*/\1/p' | head -1)
+[ -n "$LAN_GW" ] || LAN_GW="192.168.12.1"
 
 # brian-email runs on the host network; the NAS host reaches it on loopback.
 EMAIL_URL="http://127.0.0.1:8768/api/send-email"
